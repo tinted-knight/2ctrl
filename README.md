@@ -45,9 +45,10 @@ If a release already exists for the tag, the workflow uploads the built files to
 - Switch on release, only when Ctrl was pressed alone.
 - Win+Left / Win+Right switch to the virtual desktop on the left / right, replacing window snapping with Ctrl+Win+Left / Right. Either Win key works. Each press switches once; release the arrow before switching again. Pause disables this remapping too.
 - Win+Up opens Task View, like Win+Tab, instead of maximizing the window. Either Win key works; holding Up triggers once per press. Pause restores normal behavior. Combinations with Shift, Alt or Ctrl pass through unchanged.
+- **Mouse Task View** in the tray menu assigns Win+Tab to **Button 4 (Back)** or **Button 5 (Forward)**, or disables the assignment (the default). The selected button's normal action is replaced with Task View; the other button stays unchanged. Pause and holding Shift, Ctrl or Alt preserve normal mouse behavior. The selection is saved with the layout settings.
 - Win+Shift+Left / Right, Win+Alt+Left / Right and existing Ctrl+Win+Left / Right pass through unchanged.
 - Other keys, modifier combinations, mouse buttons and wheel activity cancel the pending tap. Pointer movement does not.
-- Ctrl+C/V/Z, Ctrl+click and other shortcuts pass through unchanged. Only Win+Left / Up / Right are suppressed and replaced with a synthesized desktop shortcut.
+- Ctrl+C/V/Z, Ctrl+click and other shortcuts pass through unchanged. Win+Left / Up / Right and the configured side mouse button are suppressed and replaced with a synthesized desktop shortcut.
 - Both Ctrl keys together do not switch. A long solo hold still switches on release.
 - Injected keyboard events cancel recognition; this also avoids treating AltGr's synthetic Ctrl as a tap.
 - A switch request is discarded if the foreground window changed between the Ctrl press and dispatch.
@@ -71,6 +72,7 @@ The tests cover recognition, cancellation, shortcut ordering, repeats, both Ctrl
 6. Check focus changes, sleep/resume and elevated apps separately; record any incompatibility.
 7. Create two virtual desktops. Check Win+Left / Right with either Win key, repeated presses, holding the arrow, and releasing Win before the arrow. Check that no window snapping, Start menu opening or layout switch occurs. Check Win+Shift+Left / Right and Ctrl+Win+Left / Right, and verify that Pause restores normal Win+arrow snapping.
 8. Check Win+Up opens Task View with either Win key, including holding Up and releasing Win first. Check that Win+Shift+Up is unchanged and Pause restores Win+Up maximizing the window.
+9. Under Mouse Task View, try Disabled, Button 4 and Button 5. Check the selected button opens Task View without browser navigation, the other button keeps its normal action, and Pause restores both. Restart to verify persistence, and check holding Ctrl, Shift or Alt keeps the normal mouse action. Check clicking with Win held does not release that key.
 
 ## Icon
 

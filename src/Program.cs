@@ -41,6 +41,7 @@ namespace TwoCtrl
     {
         private readonly TapDetector detector = new TapDetector();
         private readonly DesktopShortcut desktopShortcut = new DesktopShortcut();
+        private readonly MouseShortcut mouseShortcut = new MouseShortcut();
         private readonly Control dispatcher = new Control();
         private readonly NotifyIcon tray = new NotifyIcon();
         private Icon appIcon;
@@ -52,6 +53,8 @@ namespace TwoCtrl
         private bool paused, disposed;
         private int generation;
         private string leftId = "", rightId = "";
+        private int taskViewButton;
+        private ToolStripMenuItem mouseMenu;
         private readonly string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "2ctrl", "settings.xml");
         private ToolStripMenuItem statusItem;
         private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -106,6 +109,8 @@ namespace TwoCtrl
             checkTimer.Interval = 180;
             checkTimer.Tick += VerifySwitch;
             // Seed only concrete key codes (generic Shift/Ctrl/Alt would be duplicates).
+            if ((Native.GetAsyncKeyState(5) & 0x8000) != 0) mouseShortcut.Seed(1);
+            if ((Native.GetAsyncKeyState(6) & 0x8000) != 0) mouseShortcut.Seed(2);
             for (int key = 1; key < 255; key++)
                 if (key != 0x10 && key != 0x11 && key != 0x12 && key > 6 && (Native.GetAsyncKeyState(key) & 0x8000) != 0)
                 {
@@ -157,6 +162,9 @@ namespace TwoCtrl
                 string left = (string)xml.Attribute("left"), right = (string)xml.Attribute("right");
                 if (left != null && Find(left) != null) leftId = left;
                 if (right != null && Find(right) != null) rightId = right;
+                int button;
+                if (int.TryParse((string)xml.Attribute("taskViewButton"), out button) && button >= 0 && button <= 2)
+                    taskViewButton = button;
             }
             catch (Exception ex) { MessageBox.Show("Could not read settings. Using defaults.\n" + ex.Message, "2ctrl"); }
         }
@@ -165,7 +173,8 @@ namespace TwoCtrl
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
-                new XElement("settings", new XAttribute("left", leftId), new XAttribute("right", rightId)).Save(settingsPath);
+                new XElement("settings", new XAttribute("left", leftId), new XAttribute("right", rightId),
+                    new XAttribute("taskViewButton", taskViewButton)).Save(settingsPath);
             }
             catch (Exception ex) { MessageBox.Show("Settings apply for this session but could not be saved.\n" + ex.Message, "2ctrl"); }
         }
@@ -177,6 +186,20 @@ namespace TwoCtrl
             menu.Items.Add(statusItem);
             menu.Items.Add(LayoutMenu("Left Ctrl", true));
             menu.Items.Add(LayoutMenu("Right Ctrl", false));
+            mouseMenu = new ToolStripMenuItem();
+            RefreshMouseMenu();
+            mouseMenu.DropDownOpening += delegate
+            {
+                mouseMenu.DropDownItems.Clear();
+                for (int i = 0; i <= 2; i++)
+                {
+                    int button = i;
+                    var item = new ToolStripMenuItem(MouseButtonLabel(button)) { Checked = taskViewButton == button };
+                    item.Click += delegate { taskViewButton = button; RefreshMouseMenu(); SaveSettings(); };
+                    mouseMenu.DropDownItems.Add(item);
+                }
+            };
+            menu.Items.Add(mouseMenu);
             var pause = new ToolStripMenuItem("Pause") { CheckOnClick = true };
             pause.CheckedChanged += delegate { paused = pause.Checked; generation++; detector.Cancel(); checkTimer.Stop(); tray.Text = paused ? "2ctrl: paused" : "2ctrl: left Ctrl / right Ctrl"; };
             menu.Items.Add(pause);
@@ -195,6 +218,11 @@ namespace TwoCtrl
             menu.Opening += delegate { detector.Cancel(); RefreshStartupItem(startup); };
             tray.ContextMenuStrip = menu;
         }
+        private static string MouseButtonLabel(int button)
+        {
+            return button == 1 ? "Button 4 (Back)" : button == 2 ? "Button 5 (Forward)" : "Disabled";
+        }
+        private void RefreshMouseMenu() { mouseMenu.Text = "Mouse Task View: " + MouseButtonLabel(taskViewButton); }
         private ToolStripMenuItem LayoutMenu(string title, bool left)
         {
             var parent = new ToolStripMenuItem(title + ": " + Label(left ? leftId : rightId));
@@ -257,6 +285,21 @@ namespace TwoCtrl
         {
             // Button down/up, wheel and horizontal wheel cancel; pointer movement does not.
             if (code >= 0 && message.ToInt32() != 0x200) detector.Cancel();
+            int msg = message.ToInt32();
+            if (code >= 0 && (msg == 0x20B || msg == 0x20C))
+            {
+                var input = (Native.MouseHookInput)Marshal.PtrToStructure(data, typeof(Native.MouseHookInput));
+                int button = (int)(input.Data >> 16);
+                bool down = msg == 0x20B;
+                bool injected = (input.Flags & 1) != 0;
+                bool modified = (Native.GetAsyncKeyState(0x10) & 0x8000) != 0
+                    || (Native.GetAsyncKeyState(0x11) & 0x8000) != 0 || (Native.GetAsyncKeyState(0x12) & 0x8000) != 0;
+                DesktopAction action = mouseShortcut.Process(button, down, injected,
+                    !paused && !modified, taskViewButton);
+                if (action == DesktopAction.TaskView && !Native.SendTaskView())
+                    statusItem.Text = "Task View shortcut could not be sent";
+                if (action != DesktopAction.Pass) return new IntPtr(1);
+            }
             return Native.CallNextHookEx(mouseHook, code, message, data);
         }
         private void Switch(IntPtr target, string id)
@@ -346,19 +389,38 @@ namespace TwoCtrl
             Input[] inputs = taskView
                 ? new[] { KeyEvent(key, 0), KeyEvent(key, 2) }
                 : new[] { KeyEvent(0xA2, 0), KeyEvent(key, extended), KeyEvent(key, extended | 2), KeyEvent(0xA2, 2) };
+            Input[] release = taskView
+                ? new[] { KeyEvent(key, 2) }
+                : new[] { KeyEvent(key, extended | 2), KeyEvent(0xA2, 2) };
+            return SendKeys(inputs, release);
+        }
+        internal static bool SendTaskView()
+        {
+            // Reuse a held Win key without releasing it on the user's behalf.
+            if ((GetAsyncKeyState(0x5B) & 0x8000) != 0 || (GetAsyncKeyState(0x5C) & 0x8000) != 0)
+                return SendDesktopShortcut(DesktopAction.TaskView);
+            Input[] inputs = { KeyEvent(0x5B, 1), KeyEvent(0x09, 0), KeyEvent(0x09, 2), KeyEvent(0x5B, 3) };
+            Input[] release = { KeyEvent(0x09, 2), KeyEvent(0x5B, 3) };
+            return SendKeys(inputs, release);
+        }
+        private static bool SendKeys(Input[] inputs, Input[] release)
+        {
             uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input)));
             // Best effort release if Windows accepted only part of the sequence.
             if (sent > 0 && sent < inputs.Length)
             {
-                Input[] release = taskView
-                    ? new[] { KeyEvent(key, 2) }
-                    : new[] { KeyEvent(key, extended | 2), KeyEvent(0xA2, 2) };
                 SendInput((uint)release.Length, release, Marshal.SizeOf(typeof(Input)));
             }
             return sent == inputs.Length;
         }
         [DllImport("user32.dll", SetLastError = true)] internal static extern uint SendInput(uint count, Input[] inputs, int size);
         [StructLayout(LayoutKind.Sequential)] internal struct KeyboardInput { public uint Key, Scan, Flags, Time; public UIntPtr Extra; }
+        [StructLayout(LayoutKind.Sequential)] internal struct MouseHookInput
+        {
+            public int X, Y;
+            public uint Data, Flags, Time;
+            public UIntPtr Extra;
+        }
         [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; }
         [StructLayout(LayoutKind.Sequential)] internal struct GuiThreadInfo
         {

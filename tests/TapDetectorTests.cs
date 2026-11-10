@@ -29,11 +29,35 @@ class TapDetectorTests
         d.Seed(left); Equal(0, Up(d, left), "Ctrl held at startup");
         Down(d, left); Equal(left, Up(d, left), "fresh tap after cancellation");
         DesktopShortcuts();
+        MouseShortcuts();
         Console.WriteLine("Passed " + count + " assertions.");
     }
     static void Action(DesktopAction expected, DesktopShortcut d, int key, bool down, string scenario, bool injected = false, bool enabled = true)
     {
         Equal((int)expected, (int)d.Process(key, down, injected, enabled), scenario);
+    }
+    static void MouseShortcuts()
+    {
+        foreach (int button in new[] { 1, 2 })
+        {
+            var d = new MouseShortcut();
+            Equal((int)DesktopAction.Pass, (int)d.Process(button, true, false, true, 0), "mouse disabled by default");
+            Equal((int)DesktopAction.Pass, (int)d.Process(button, false, false, true, 0), "disabled release");
+            Equal((int)DesktopAction.Pass, (int)d.Process(button, true, true, true, button), "injected click passes");
+            Equal((int)DesktopAction.TaskView, (int)d.Process(button, true, false, true, button), "selected mouse button");
+            Equal((int)DesktopAction.Suppress, (int)d.Process(button, true, false, true, button), "one trigger per press");
+            Equal((int)DesktopAction.Pass, (int)d.Process(button, false, true, true, button), "injected release preserves capture");
+            Equal((int)DesktopAction.Suppress, (int)d.Process(button, false, false, false, 0), "captured release survives pause or reassignment");
+            Equal((int)DesktopAction.Pass, (int)d.Process(button, true, false, false, button), "pause or modifiers disable remap");
+            Equal((int)DesktopAction.Pass, (int)d.Process(button, true, false, true, button), "resume does not capture held button");
+            d.Process(button, false, false, true, button);
+            Equal((int)DesktopAction.Pass, (int)d.Process(3 - button, true, false, true, button), "other side button unchanged");
+            Equal((int)DesktopAction.TaskView, (int)d.Process(button, true, false, true, button), "selected works independently");
+            var seeded = new MouseShortcut();
+            seeded.Seed(button);
+            Equal((int)DesktopAction.Pass, (int)seeded.Process(button, false, false, true, button), "button held at startup");
+            Equal((int)DesktopAction.TaskView, (int)seeded.Process(button, true, false, true, button), "fresh click after startup");
+        }
     }
     static void DesktopShortcuts()
     {

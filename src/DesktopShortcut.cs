@@ -2,6 +2,27 @@ using System.Collections.Generic;
 
 namespace TwoCtrl
 {
+    public sealed class MouseShortcut
+    {
+        private readonly HashSet<int> held = new HashSet<int>();
+        private readonly HashSet<int> captured = new HashSet<int>();
+        public void Seed(int button) { held.Add(button); }
+        public DesktopAction Process(int button, bool down, bool injected, bool enabled, int selected)
+        {
+            if (injected || (button != 1 && button != 2)) return DesktopAction.Pass;
+            bool repeat = held.Contains(button);
+            if (down) held.Add(button); else held.Remove(button);
+            if (captured.Contains(button))
+            {
+                if (!down) captured.Remove(button);
+                return DesktopAction.Suppress;
+            }
+            if (!enabled || !down || repeat || button != selected) return DesktopAction.Pass;
+            captured.Add(button);
+            return DesktopAction.TaskView;
+        }
+    }
+
     public enum DesktopAction { Pass, Suppress, Left, Right, TaskView }
 
     // Physical state only; injected shortcuts must never be remapped recursively.
