@@ -43,8 +43,11 @@ If a release already exists for the tag, the workflow uploads the built files to
 ## Behavior
 
 - Switch on release, only when Ctrl was pressed alone.
+- Win+Left / Win+Right switch to the virtual desktop on the left / right, replacing window snapping with Ctrl+Win+Left / Right. Either Win key works. Each press switches once; release the arrow before switching again. Pause disables this remapping too.
+- Win+Up opens Task View, like Win+Tab, instead of maximizing the window. Either Win key works; holding Up triggers once per press. Pause restores normal behavior. Combinations with Shift, Alt or Ctrl pass through unchanged.
+- Win+Shift+Left / Right, Win+Alt+Left / Right and existing Ctrl+Win+Left / Right pass through unchanged.
 - Other keys, modifier combinations, mouse buttons and wheel activity cancel the pending tap. Pointer movement does not.
-- Ctrl+C/V/Z, Ctrl+click and other shortcuts pass through unchanged; no keyboard events are suppressed or synthesized.
+- Ctrl+C/V/Z, Ctrl+click and other shortcuts pass through unchanged. Only Win+Left / Up / Right are suppressed and replaced with a synthesized desktop shortcut.
 - Both Ctrl keys together do not switch. A long solo hold still switches on release.
 - Injected keyboard events cancel recognition; this also avoids treating AltGr's synthetic Ctrl as a tap.
 - A switch request is discarded if the foreground window changed between the Ctrl press and dispatch.
@@ -52,7 +55,7 @@ If a release already exists for the tag, the workflow uploads the built files to
 
 ## Architecture and limits
 
-`TapDetector.cs` contains the independently tested state machine. `Program.cs` installs low-level keyboard/mouse hooks, provides the tray UI and requests a concrete HKL via `WM_INPUTLANGCHANGEREQUEST` on the foreground application's focused window. Work is queued outside the hook callback. A delayed check reports whether the target thread's layout matches the request; posting a message alone is not considered proof of success.
+`TapDetector.cs` and `DesktopShortcut.cs` contain independently tested state machines. `Program.cs` installs low-level keyboard/mouse hooks, provides the tray UI and requests a concrete HKL via `WM_INPUTLANGCHANGEREQUEST` on the foreground application's focused window. Layout work is queued outside the hook callback. A delayed check reports whether the target thread's layout matches the request; posting a message alone is not considered proof of success. Desktop shortcuts use SendInput while Win is held; injected events bypass remapping and cancel solo-Ctrl recognition.
 
 This is a prototype for ordinary desktop applications using installed Windows keyboard layouts. Compatibility with different layouts and applications needs interactive testing; an application may ignore the request. Elevated applications, UWP/IME input, remote desktops, games and secure desktops are not guaranteed. It does not change layouts on the lock/login screen. No administrator rights are requested. Hooks run on the UI thread; a stalled message loop can cause Windows to remove a low-level hook. Recovery from desktop/session transitions and hook timeouts needs hardening before calling this production-ready.
 
@@ -66,6 +69,8 @@ The tests cover recognition, cancellation, shortcut ordering, repeats, both Ctrl
 4. Check both Ctrl keys, wheel activity, long holds, rapid taps and AltGr if available.
 5. Check pause/resume, settings persistence after restart and exit (Ctrl should remain normal).
 6. Check focus changes, sleep/resume and elevated apps separately; record any incompatibility.
+7. Create two virtual desktops. Check Win+Left / Right with either Win key, repeated presses, holding the arrow, and releasing Win before the arrow. Check that no window snapping, Start menu opening or layout switch occurs. Check Win+Shift+Left / Right and Ctrl+Win+Left / Right, and verify that Pause restores normal Win+arrow snapping.
+8. Check Win+Up opens Task View with either Win key, including holding Up and releasing Win first. Check that Win+Shift+Up is unchanged and Pause restores Win+Up maximizing the window.
 
 ## Icon
 

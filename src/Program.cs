@@ -40,6 +40,7 @@ namespace TwoCtrl
     internal sealed class TrayApp : ApplicationContext
     {
         private readonly TapDetector detector = new TapDetector();
+        private readonly DesktopShortcut desktopShortcut = new DesktopShortcut();
         private readonly Control dispatcher = new Control();
         private readonly NotifyIcon tray = new NotifyIcon();
         private Icon appIcon;
@@ -107,7 +108,10 @@ namespace TwoCtrl
             // Seed only concrete key codes (generic Shift/Ctrl/Alt would be duplicates).
             for (int key = 1; key < 255; key++)
                 if (key != 0x10 && key != 0x11 && key != 0x12 && key > 6 && (Native.GetAsyncKeyState(key) & 0x8000) != 0)
+                {
                     detector.Seed(key);
+                    desktopShortcut.Seed(key);
+                }
             using (var process = Process.GetCurrentProcess())
             {
                 IntPtr module = Native.GetModuleHandle(process.MainModule.ModuleName);
@@ -235,9 +239,18 @@ namespace TwoCtrl
                         string id = tap == TapDetector.LeftControl ? leftId : rightId;
                         dispatcher.BeginInvoke((Action)delegate { if (!disposed && !paused && version == generation) Switch(target, id); });
                     }
+                    DesktopAction action = desktopShortcut.Process(key, down, (input.Flags & 0x10) != 0, !paused);
+                    if (action == DesktopAction.Left || action == DesktopAction.Right || action == DesktopAction.TaskView)
+                    {
+                        detector.Cancel();
+                        // Win is physically held. Send Tab, or Ctrl plus an arrow.
+                        if (!Native.SendDesktopShortcut(action))
+                            statusItem.Text = "Desktop shortcut could not be sent";
+                    }
+                    if (action != DesktopAction.Pass) return new IntPtr(1);
                 }
             }
-            // Never suppress Ctrl or any other keyboard event.
+            // All events except captured Win+Left/Up/Right pass through unchanged.
             return Native.CallNextHookEx(keyboardHook, code, message, data);
         }
         private IntPtr OnMouse(int code, IntPtr message, IntPtr data)
@@ -299,6 +312,52 @@ namespace TwoCtrl
     internal static class Native
     {
         internal delegate IntPtr HookProc(int code, IntPtr message, IntPtr data);
+        [StructLayout(LayoutKind.Sequential)] internal struct SendKeyboardInput
+        {
+            public ushort Key, Scan;
+            public uint Flags, Time;
+            public UIntPtr Extra;
+        }
+        [StructLayout(LayoutKind.Sequential)] internal struct MouseInput
+        {
+            public int X, Y;
+            public uint Data, Flags, Time;
+            public UIntPtr Extra;
+        }
+        [StructLayout(LayoutKind.Explicit)] internal struct InputUnion
+        {
+            [FieldOffset(0)] public SendKeyboardInput Keyboard;
+            [FieldOffset(0)] public MouseInput Mouse;
+        }
+        [StructLayout(LayoutKind.Sequential)] internal struct Input
+        {
+            public uint Type;
+            public InputUnion Data;
+        }
+        private static Input KeyEvent(int key, uint flags)
+        {
+            return new Input { Type = 1, Data = new InputUnion { Keyboard = new SendKeyboardInput { Key = (ushort)key, Flags = flags } } };
+        }
+        internal static bool SendDesktopShortcut(DesktopAction action)
+        {
+            bool taskView = action == DesktopAction.TaskView;
+            int key = taskView ? 0x09 : action == DesktopAction.Left ? 0x25 : 0x27;
+            uint extended = taskView ? 0u : 1u;
+            Input[] inputs = taskView
+                ? new[] { KeyEvent(key, 0), KeyEvent(key, 2) }
+                : new[] { KeyEvent(0xA2, 0), KeyEvent(key, extended), KeyEvent(key, extended | 2), KeyEvent(0xA2, 2) };
+            uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input)));
+            // Best effort release if Windows accepted only part of the sequence.
+            if (sent > 0 && sent < inputs.Length)
+            {
+                Input[] release = taskView
+                    ? new[] { KeyEvent(key, 2) }
+                    : new[] { KeyEvent(key, extended | 2), KeyEvent(0xA2, 2) };
+                SendInput((uint)release.Length, release, Marshal.SizeOf(typeof(Input)));
+            }
+            return sent == inputs.Length;
+        }
+        [DllImport("user32.dll", SetLastError = true)] internal static extern uint SendInput(uint count, Input[] inputs, int size);
         [StructLayout(LayoutKind.Sequential)] internal struct KeyboardInput { public uint Key, Scan, Flags, Time; public UIntPtr Extra; }
         [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; }
         [StructLayout(LayoutKind.Sequential)] internal struct GuiThreadInfo
