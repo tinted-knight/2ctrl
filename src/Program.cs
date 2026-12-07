@@ -54,6 +54,7 @@ namespace TwoCtrl
         private int generation;
         private string leftId = "", rightId = "";
         private int taskViewButton;
+        private bool winArrowShortcuts = true;
         private ToolStripMenuItem mouseMenu;
         private readonly string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "2ctrl", "settings.xml");
         private ToolStripMenuItem statusItem;
@@ -165,6 +166,9 @@ namespace TwoCtrl
                 int button;
                 if (int.TryParse((string)xml.Attribute("taskViewButton"), out button) && button >= 0 && button <= 2)
                     taskViewButton = button;
+                bool enabled;
+                if (bool.TryParse((string)xml.Attribute("winArrowShortcuts"), out enabled))
+                    winArrowShortcuts = enabled;
             }
             catch (Exception ex) { MessageBox.Show("Could not read settings. Using defaults.\n" + ex.Message, "2ctrl"); }
         }
@@ -174,7 +178,8 @@ namespace TwoCtrl
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
                 new XElement("settings", new XAttribute("left", leftId), new XAttribute("right", rightId),
-                    new XAttribute("taskViewButton", taskViewButton)).Save(settingsPath);
+                    new XAttribute("taskViewButton", taskViewButton),
+                    new XAttribute("winArrowShortcuts", winArrowShortcuts)).Save(settingsPath);
             }
             catch (Exception ex) { MessageBox.Show("Settings apply for this session but could not be saved.\n" + ex.Message, "2ctrl"); }
         }
@@ -186,6 +191,13 @@ namespace TwoCtrl
             menu.Items.Add(statusItem);
             menu.Items.Add(LayoutMenu("Left Ctrl", true));
             menu.Items.Add(LayoutMenu("Right Ctrl", false));
+            var winArrows = new ToolStripMenuItem("Remap Win+Arrow keys")
+            {
+                CheckOnClick = true,
+                Checked = winArrowShortcuts
+            };
+            winArrows.CheckedChanged += delegate { winArrowShortcuts = winArrows.Checked; SaveSettings(); };
+            menu.Items.Add(winArrows);
             mouseMenu = new ToolStripMenuItem();
             RefreshMouseMenu();
             mouseMenu.DropDownOpening += delegate
@@ -267,7 +279,7 @@ namespace TwoCtrl
                         string id = tap == TapDetector.LeftControl ? leftId : rightId;
                         dispatcher.BeginInvoke((Action)delegate { if (!disposed && !paused && version == generation) Switch(target, id); });
                     }
-                    DesktopAction action = desktopShortcut.Process(key, down, (input.Flags & 0x10) != 0, !paused);
+                    DesktopAction action = desktopShortcut.Process(key, down, (input.Flags & 0x10) != 0, !paused && winArrowShortcuts);
                     if (action == DesktopAction.Left || action == DesktopAction.Right || action == DesktopAction.TaskView)
                     {
                         detector.Cancel();
