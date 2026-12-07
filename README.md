@@ -1,8 +1,10 @@
 ﻿# 2ctrl
 
+Inspired by [tonatoz/2cmd](https://github.com/tonatoz/2cmd).
+
 This project was developed with the assistance of LLMs, including ChatGPT and Codex.
 
-Windows tray prototype: assign a keyboard layout to each Ctrl key, then tap left or right Ctrl on its own to select that layout. Each key selects a specific installed layout, rather than cycling through languages. Inspired by the behavior of 2cmd; this is an independent Windows implementation.
+Windows tray prototype: assign a keyboard layout to each Ctrl key, then tap left or right Ctrl on its own to select that layout. Each key selects a specific installed layout, rather than cycling through languages. This is an independent Windows implementation.
 
 ## Download
 
